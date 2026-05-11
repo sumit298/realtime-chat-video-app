@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
-import { Icon, Comment } from 'semantic-ui-react'
+import { Icon } from 'semantic-ui-react'
 import { useIsMount } from '../../hooks/isMount'
 import { setUserPosts } from '../../store/channels/actions'
 
@@ -8,8 +8,6 @@ import MessagesHeader from './MessagesHeader'
 import MessagesForm from './MessagesForm'
 import Message from './Message'
 import Typing from './Typing'
-import './Message.scss'
-
 import firebase from '../../firebase'
 import Skeleton from './Skeleton'
 // import VideoChat from '../VideoChat'
@@ -213,7 +211,7 @@ export default function Messages({ currentUser, currentChannel }) {
 
     const numUniqueUsers = uniqueUsers.length
     const areUserPlurals = numUniqueUsers > 1 || numUniqueUsers === 0
-    return `${numUniqueUsers} user${areUserPlurals && 's'}`
+    return `${numUniqueUsers} user${areUserPlurals ? 's' : ''}`
   }
 
   /**
@@ -287,10 +285,16 @@ export default function Messages({ currentUser, currentChannel }) {
 
   useEffect(() => {
     countUserPosts()
-    if (!!messagesEndRef) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
-    }
+    const frame = requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [messages])
+
+  useEffect(() => {
+    if (!messagesLoading)
+      requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ behavior: 'auto' }))
+  }, [messagesLoading])
 
   const displayTypingUsers = (users) => {
     return (
@@ -315,37 +319,38 @@ export default function Messages({ currentUser, currentChannel }) {
   }
 
   return (
-    <div className={isChannelPrivate ? 'chatPrivate' : 'chat'}>
-      <div>
-        <MessagesHeader
-          channelName={getChannelName(channel)}
-          users={getUniqueUsers(messages)}
-          searchTerm={searchTerm}
-          handleSearchMessages={handleSearchMessages}
-          searching={searchingMessages}
-          isChannelPrivate={isChannelPrivate}
-          handleStarChannel={handleStarChannel}
-          isStarred={isStarred}
-        />
+    <div className="flex flex-col h-full overflow-hidden">
+      <MessagesHeader
+        channelName={getChannelName(channel)}
+        users={getUniqueUsers(messages)}
+        searchTerm={searchTerm}
+        handleSearchMessages={handleSearchMessages}
+        searching={searchingMessages}
+        isChannelPrivate={isChannelPrivate}
+        handleStarChannel={handleStarChannel}
+        isStarred={isStarred}
+      />
 
-        <div className="messages">
-          <Comment.Group>
-            {renderSkeleton(messagesLoading)}
-            {searchTerm
-              ? renderMessages(searchResults)
-              : renderMessages(messages)}
-            <div ref={messagesEndRef}></div>
-          </Comment.Group>
-          {displayTypingUsers(typingUsers)}
-        </div>
-
-        <MessagesForm
-          currentChannel={currentChannel}
-          currentUser={currentUser}
-          messagesRef={getMessagesRef}
-          isChannelPrivate={isChannelPrivate}
-        />
+      {/* Scrollable messages */}
+      <div className="flex-1 overflow-y-auto py-4 space-y-1">
+        {renderSkeleton(messagesLoading)}
+        {searchTerm ? renderMessages(searchResults) : renderMessages(messages)}
+        {/* Typing indicators */}
+        {typingUsers.length > 0 && typingUsers.map((tu) => (
+          <div key={tu.id} className="flex items-center gap-3 px-4 py-1">
+            <span className="text-amber-600/70 text-xs italic">{tu.name} is typing</span>
+            <Typing />
+          </div>
+        ))}
+        <div ref={messagesEndRef} />
       </div>
+
+      <MessagesForm
+        currentChannel={currentChannel}
+        currentUser={currentUser}
+        messagesRef={getMessagesRef}
+        isChannelPrivate={isChannelPrivate}
+      />
     </div>
   )
 }

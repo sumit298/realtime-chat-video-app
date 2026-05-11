@@ -1,146 +1,107 @@
 import React from 'react'
 import moment from 'moment'
-import './Message.scss'
-import { Avatar } from '@material-ui/core'
 import ReactLinkify from 'react-linkify'
 import ReactPlayer from 'react-player'
 
-const isOwnUser = (message, user) =>
-  message.user.id === user.uid ? 'message__self' : ''
+const timeFromNow = (ts) => moment(ts).calendar()
+const isImageURL = (url) => url?.match(/\.(jpeg|jpg|gif|png)(\?|$)/i) != null
+const isOnlyEmojis = (str) => str && /^(\p{Emoji_Presentation}|\p{Extended_Pictographic}|\s)+$/u.test(str.trim())
+const getYoutubeId = (url) => {
+  const m = url?.match(/^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/)
+  return m && m[2].length === 11 ? m[2] : null
+}
 
-const timeFromNow = (timestamp) => moment(timestamp).calendar()
+const linkDecorator = (isOwn) => (href, text, key) => (
+  <a href={href} key={key} target="_blank" rel="noopener noreferrer"
+    style={{ color: isOwn ? 'rgba(255,255,255,0.85)' : 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 2 }}>
+    {text}
+  </a>
+)
 
 export default function Message({ message, user }) {
-  // const [playing, setPlaying] = React.useState(true);
-  // const videoRef = React.useRef(null);
-  // const handlePlayPause = ()=>{
-  //   setPlaying(!playing)
-  // }
-  // const handlePlay = ()=>{
-  //   console.log('onPlay');
-  //   setPlaying(true)
-  // }
-  // const handlePause = ()=>{
-  //   console.log('onPause');
-  //   setPlaying(false)
-  // }
-  // React.useEffect(()=>{
-  //   window.addEventListener('scroll', (handlePlayPause))
-  //   return()=>{
-  //     window.removeEventListener('scroll', handlePlayPause);
-  //   }
-  // },[])
-  // const startVideo = ()=>{
-  //   videoRef.current.pause();
-  //   setPlaying(false);
-  // }
-  // const pauseVideo = ()=>{
-  //   videoRef.current.play();
-  //   setPlaying(true);
-  // }
-  // const handleScroll = ()=>{
-  //   if(playing){
-  //     pauseVideo();
-  //   }
-  // }
-  // const handleVideoPress = ()=>{
-  //   if(playing){
-  //     startVideo()
-  //   }
-  //   else{
-  //     pauseVideo();
-  //   }
-  // }
-  const componentDecorator = (href, text, key) => (
-    <a
-      style={{ fontWeight: 'bold' }}
-      href={href}
-      rel="noopener noreferrer"
-      key={key}
-      target="_blank"
-    >
-      {text}
-    </a>
-  )
-  function checkURL(url) {
-    return url?.match(/\.(jpeg|jpg|gif|png)$/) != null
-  }
+  const isOwn   = message.user.id === user.uid
+  const isImage = message.hasOwnProperty('image') && !message.hasOwnProperty('content')
+  const videoId = getYoutubeId(message.content)
 
-  function getId(url) {
-    const regExp =
-      /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/
-    const match = url?.match(regExp)
-
-    return match && match[2].length === 11 ? match[2] : null
-  }
-
-  const videoId = getId(message.content)
-
-  const isImage = (message) =>
-    message.hasOwnProperty('image') && !message.hasOwnProperty('content')
-
-  const ReactPlayerYoutube = () => {
+  if (videoId) {
     return (
-      <ReactPlayer
-        url={`//www.youtube.com/embed/${videoId}`}
-        config={{
-          youtube: {
-            playerVars: { showinfo: 1 },
-          },
-        }}
-        playing={true}
-        light={`https://img.youtube.com/vi/${videoId}/0.jpg`}
-       
-        playsinline={true}
-        // onPause={}
-        // ref={videoRef}
-        
-      />
-    )
-  }
-  const contentRendered = isImage(message) ? (
-    <img
-      src={message.image}
-      className="content__image"
-      style={{ padding: ' 0.5em 0' }}
-      alt={message.content}
-    />
-  ) : checkURL(message.content) ? (
-    <img
-      className={'content__image'}
-      src={message.content}
-      alt={message.content}
-    />
-  ) : videoId ? (
-    <ReactPlayerYoutube />
-  ) : (
-    // <iframe
-    //   width="700"
-    //   height="400"
-    //   frameBorder="0"
-    //   allowFullScreen={true}
-    //   src={`//www.youtube.com/embed/${videoId}`}
-    //   title="youtube video"
-    // ></iframe>
-    <p className="content">{message.content}</p>
-  )
-
-  return (
-    <div className="message">
-      <ReactLinkify componentDecorator={componentDecorator}>
-        <Avatar src={message.user.avatar} />
-        <div className={isOwnUser(message, user)}>
-          <div className="message__info">
-            <h4>
-              {message.user.name}
-              <span className="message__timestamp">
-                {timeFromNow(message.timestamp)}
-              </span>
-            </h4>
-            {contentRendered}
+      <div
+        style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '6px 20px', flexDirection: isOwn ? 'row-reverse' : 'row' }}
+        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-hover)'}
+        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+      >
+        <img src={message.user.avatar} alt={message.user.name}
+          style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, marginTop: 2, border: '2px solid var(--border)' }}
+          onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(message.user.name)}&background=8b5cf6&color=fff&size=36` }} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6, flexDirection: isOwn ? 'row-reverse' : 'row' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: isOwn ? 'var(--accent)' : 'var(--text-secondary)' }}>{message.user.name}</span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{timeFromNow(message.timestamp)}</span>
+          </div>
+          <div style={{ width: 560, borderRadius: 12, overflow: 'hidden', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>
+            <ReactPlayer
+              url={`https://www.youtube.com/watch?v=${videoId}`}
+              light={`https://img.youtube.com/vi/${videoId}/hqdefault.jpg`}
+              width={560} height={315}
+              controls style={{ display: 'block' }}
+            />
           </div>
         </div>
-      </ReactLinkify>
+      </div>
+    )
+  }
+
+  const emojiOnly = isOnlyEmojis(message.content)
+
+  const renderContent = () => {
+    if (isImage)
+      return <img src={message.image} alt="upload" style={{ display: 'block', maxWidth: 320, width: '100%', borderRadius: 10, marginTop: 4 }} />
+    if (isImageURL(message.content))
+      return <img src={message.content} alt="img" style={{ display: 'block', maxWidth: 320, width: '100%', borderRadius: 10, marginTop: 4 }} />
+    return (
+      <span style={{ fontSize: emojiOnly ? 36 : 15, lineHeight: emojiOnly ? 1.2 : 1.55, wordBreak: 'break-word' }}>
+        {message.content}
+      </span>
+    )
+  }
+
+  return (
+    <div
+      style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '6px 20px', flexDirection: isOwn ? 'row-reverse' : 'row' }}
+      onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-hover)'}
+      onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+    >
+      <img
+        src={message.user.avatar}
+        alt={message.user.name}
+        style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, marginTop: 2, border: '2px solid var(--border)' }}
+        onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(message.user.name)}&background=8b5cf6&color=fff&size=36` }}
+      />
+
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 3, flexDirection: isOwn ? 'row-reverse' : 'row' }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: isOwn ? 'var(--accent)' : 'var(--text-secondary)' }}>
+            {message.user.name}
+          </span>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {timeFromNow(message.timestamp)}
+          </span>
+        </div>
+
+        <div style={{
+          padding: emojiOnly ? '4px 8px' : '9px 13px',
+          borderRadius: isOwn ? '14px 3px 14px 14px' : '3px 14px 14px 14px',
+          color: isOwn ? '#fff' : 'var(--text-primary)',
+          background: isOwn ? 'var(--bubble-own-bg)' : 'var(--bubble-other-bg)',
+          boxShadow: isOwn ? '0 2px 12px var(--bubble-own-shadow)' : '0 1px 3px rgba(0,0,0,0.06)',
+          border: isOwn ? 'none' : '1px solid var(--border)',
+          wordBreak: 'break-word',
+        }}>
+          <ReactLinkify componentDecorator={linkDecorator(isOwn)}>
+            {renderContent()}
+          </ReactLinkify>
+        </div>
+      </div>
     </div>
   )
 }
