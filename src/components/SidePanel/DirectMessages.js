@@ -1,13 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useDispatch } from 'react-redux'
-import {
-  //  Menu,
-   Icon } from 'semantic-ui-react'
-
 import { setChannel, setPrivateChannel } from '../../store/channels/actions'
 import firebase from '../../firebase'
-// import VideoChat from '../../components/VideoChat'
-// import { Link } from 'react-router-dom'
 
 function DirectMessages({ currentUser }) {
   const [users, setUsers] = useState([])
@@ -18,108 +12,55 @@ function DirectMessages({ currentUser }) {
   const dispatch = useDispatch()
 
   useEffect(() => {
-    const addListeners = (currentUserId) => {
-      userRef.on('child_added', (snap) => {
-        if (currentUser.uid !== snap.key) {
-          let user = snap.val()
-          user['uid'] = snap.key
-          user['status'] = 'offline'
-          setUsers((users) => [...users, user])
-        }
-      })
-
-      connectedRef.on('value', (snap) => {
-        if (snap.val() === true) {
-          const ref = presenceRef.child(currentUserId)
-          ref.set(true)
-          ref.onDisconnect().remove((err) => {
-            if (err !== null) {
-              console.log(err)
-            }
-          })
-        }
-      })
-    }
-
-    if (currentUser) {
-      addListeners(currentUser.uid)
-    }
-    return () => {
-      userRef.off()
-      connectedRef.off()
-    }
-
-  }, [userRef, connectedRef])
-
-  useEffect(() => {
-    const setUserStatues = (userId, connected = true) => {
-      setUsers((prevUsers) => {
-        return prevUsers.map((user) => {
-          if (user.uid === userId) {
-            user['status'] = `${connected ? 'online' : 'offline'}`
-          }
-          return user
-        })
-      })
-    }
-    presenceRef.on('child_added', (snap) => {
-      if (currentUser.uid !== snap.key) {
-        setUserStatues(snap.key)
+    userRef.on('child_added', (snap) => {
+      if (currentUser.uid !== snap.key)
+        setUsers((prev) => [...prev, { ...snap.val(), uid: snap.key, status: 'offline' }])
+    })
+    connectedRef.on('value', (snap) => {
+      if (snap.val() === true) {
+        const ref = presenceRef.child(currentUser.uid)
+        ref.set(true)
+        ref.onDisconnect().remove()
       }
     })
-
-    presenceRef.on('child_removed', (snap) => {
-      if (currentUser.uid !== snap.key) {
-        setUserStatues(snap.key, false)
-      }
-    })
-    return () => {
-      presenceRef.off()
-    }
-
+    return () => { userRef.off(); connectedRef.off() }
   }, [])
 
-  const isUserOnline = (user) => user.status === 'online'
+  useEffect(() => {
+    const setStatus = (uid, online = true) =>
+      setUsers((prev) => prev.map((u) => u.uid === uid ? { ...u, status: online ? 'online' : 'offline' } : u))
+    presenceRef.on('child_added', (snap) => { if (currentUser.uid !== snap.key) setStatus(snap.key) })
+    presenceRef.on('child_removed', (snap) => { if (currentUser.uid !== snap.key) setStatus(snap.key, false) })
+    return () => presenceRef.off()
+  }, [])
 
   const changeChannel = (user) => {
-    const channelId = getChannelId(user.uid)
-    const channelData = {
-      id: channelId,
-      name: user.name,
-    }
-    dispatch(setChannel(channelData))
+    const id = user.uid < currentUser.uid ? `${user.uid}/${currentUser.uid}` : `${currentUser.uid}/${user.uid}`
+    dispatch(setChannel({ id, name: user.name }))
     dispatch(setPrivateChannel(true))
     setActiveChannel(user.uid)
   }
 
-  const getChannelId = (userId) => {
-    const currentUserId = currentUser.uid
-    // Check for creating a unique path...
-    return userId < currentUserId
-      ? `${userId}/${currentUserId}`
-      : `${currentUserId}/${userId}`
-  }
-
   return (
     <div>
-      
-      <p className="menu-label">
-        <span>
-          <Icon name="mail" /> Direct Messages
-        </span>{' '}
-        ({users.length})
-      </p>
-      {users.map((user, index) => {
+      <div style={{ padding: '14px 14px 6px', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#475569' }}>
+        Direct Messages
+      </div>
+      {users.map((user) => {
+        const active = activeChannel === user.uid
         return (
-          <div
-            key={user.uid}
-            active={activeChannel === user.uid}
+          <div key={user.uid}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 10px', margin: '1px 6px', borderRadius: 8, cursor: 'pointer', fontSize: 14, transition: 'background 0.12s, color 0.12s', background: active ? 'rgba(99,102,241,0.15)' : 'transparent', color: active ? '#a5b4fc' : '#64748b', fontWeight: active ? 600 : 400 }}
             onClick={() => changeChannel(user)}
-            className="menu-item-label"
-            // style={{ color: "blue",opacity: 0.8, fontStyle: 'italic' }}
-          >
-            <Icon name="at"/> {user.name}
-            <Icon className="active__icon" name="circle" color={isUserOnline(user) ? 'green' : 'red'} />
+            onMouseEnter={(e) => { if (!active) { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = '#cbd5e1' } }}
+            onMouseLeave={(e) => { if (!active) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#64748b' } }}>
+            <div style={{ position: 'relative', flexShrink: 0 }}>
+              <img src={user.photoUrl} alt={user.name}
+                style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover' }}
+                onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=6366f1&color=fff&size=28` }} />
+              <span style={{ position: 'absolute', bottom: -1, right: -1, width: 9, height: 9, borderRadius: '50%', background: user.status === 'online' ? '#22c55e' : '#374151', border: '2px solid #0f1117' }} />
+            </div>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{user.name}</span>
           </div>
         )
       })}

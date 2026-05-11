@@ -1,26 +1,15 @@
-import React from 'react'
-import Grid from '@material-ui/core/Grid'
+import React, { useEffect } from 'react'
 import { useSelector } from 'react-redux'
 import SidePanel from './SidePanel'
 import Messages from './Messages'
 import MetaPanel from './MetaPanel'
-import useDarkMode from 'use-dark-mode'
-import { makeStyles } from '@material-ui/core/styles'
-import './App.scss'
-import CssBaseline from '@material-ui/core/CssBaseline'
-import { darkTheme, GlobalStyles, lightTheme } from '../Themes/GlobalStyles'
-import { ThemeProvider } from 'styled-components'
-
-const useStyles = makeStyles((theme) => ({
-  root: {
-    flexGrow: 1,
-  },
-}))
 
 export default function App() {
-  const darkMode = useDarkMode(true)
-  const [isMounted, setIsMounted] = React.useState(false)
-  const theme = darkMode.value ? darkTheme : lightTheme
+  useEffect(() => {
+    if (localStorage.getItem('theme') === 'dark')
+      document.documentElement.setAttribute('data-theme', 'dark')
+  }, [])
+
   const { currentUser, currentChannel, isPrivateChannel, userPosts } =
     useSelector(({ user, channel }) => ({
       currentUser: user.currentUser,
@@ -29,44 +18,29 @@ export default function App() {
       userPosts: channel.userPosts,
     }))
 
-  React.useEffect(() => {
-    setIsMounted(true)
-  }, [])
-
-  const classes = useStyles()
-
   return (
-    <ThemeProvider theme={theme}>
-      <GlobalStyles />
-      <CssBaseline />
-      {isMounted && (
-        <Grid container direction="row" spacing={3} className={classes.root}>
-          <Grid item xs>
-            <SidePanel
-              key={currentUser && currentUser.id}
-              currentUser={currentUser}
-            />
-          </Grid>
-          <Grid item xl className="main-messagepanel">
-            {currentUser && currentChannel && (
-              <Messages
-                key={currentChannel && currentChannel.id}
-                currentChannel={currentChannel}
-                currentUser={currentUser}
-              />
-            )}
-          </Grid>
-          {!isPrivateChannel && (
-            <Grid item xs={2} className="main-metapanel">
-              <MetaPanel
-                isPrivateChannel={isPrivateChannel}
-                currentChannel={currentChannel}
-                userPosts={userPosts}
-              />
-            </Grid>
-          )}
-        </Grid>
+    <div style={{ display: 'flex', height: '100vh', width: '100vw', overflow: 'hidden' }}>
+
+      <div className="sidebar" style={{ width: 252, flexShrink: 0, height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <SidePanel currentUser={currentUser} />
+      </div>
+
+      <div className="chat-bg" style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0 }}>
+        {currentUser && currentChannel ? (
+          <Messages key={currentChannel.id} currentChannel={currentChannel} currentUser={currentUser} />
+        ) : (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <div style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--accent-grad)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26 }}>💬</div>
+            <p style={{ color: 'var(--text-muted)', fontSize: 15, margin: 0 }}>Select a channel to start chatting</p>
+          </div>
+        )}
+      </div>
+
+      {!isPrivateChannel && currentChannel && (
+        <div style={{ width: 220, flexShrink: 0, height: '100%', overflowY: 'auto', background: 'var(--bg-card)', borderLeft: '1px solid var(--border)' }}>
+          <MetaPanel isPrivateChannel={isPrivateChannel} currentChannel={currentChannel} userPosts={userPosts} />
+        </div>
       )}
-    </ThemeProvider>
+    </div>
   )
 }

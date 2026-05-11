@@ -2,264 +2,154 @@ import React from 'react'
 import firebase from '../../firebase'
 import { connect } from 'react-redux'
 import { setChannel, setPrivateChannel } from '../../store/channels/actions'
-// prettier-ignore
-import { 
-   Icon, Modal, Form, Input, Button, Label } from "semantic-ui-react";
-import Tooltip from '@material-ui/core/Tooltip'
+
+const sectionLabel = { padding: '14px 14px 6px', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }
+const itemBase = { display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', margin: '1px 6px', borderRadius: 8, cursor: 'pointer', fontSize: 14, transition: 'background 0.12s, color 0.12s', userSelect: 'none' }
+
+const ChannelSkeleton = () => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', margin: '1px 6px' }}>
+    <div style={{ width: 10, height: 10, borderRadius: 3, background: 'rgba(255,255,255,0.08)' }} />
+    <div style={{ height: 10, borderRadius: 4, background: 'rgba(255,255,255,0.08)', flex: 1 }} />
+  </div>
+)
 
 class Channels extends React.Component {
   state = {
-    activeChannel: '',
-    user: this.props.currentUser,
-    channel: null,
-    channels: [],
-    channelName: '',
-    channelDetails: '',
+    activeChannel: '', user: this.props.currentUser, channel: null, channels: [],
+    channelName: '', channelDetails: '',
     channelsRef: firebase.database().ref('channels'),
     messagesRef: firebase.database().ref('messages'),
     typingRef: firebase.database().ref('typing'),
-    notifications: [],
-    modal: false,
-    firstLoad: true,
+    notifications: [], modal: false, firstLoad: true,
   }
 
-  componentDidMount() {
-    this.addListeners()
-  }
-
-  componentWillUnmount() {
-    this.removeListeners()
-  }
+  componentDidMount() { this.addListeners() }
+  componentWillUnmount() { this.state.channelsRef.off() }
 
   addListeners = () => {
-    let loadedChannels = []
+    let loaded = []
     this.state.channelsRef.on('child_added', (snap) => {
-      loadedChannels.push(snap.val())
-      this.setState({ channels: loadedChannels }, () => this.setFirstChannel())
+      loaded.push(snap.val())
+      this.setState({ channels: loaded }, () => this.setFirstChannel())
       this.addNotificationListener(snap.key)
     })
   }
 
   addNotificationListener = (channelId) => {
     this.state.messagesRef.child(channelId).on('value', (snap) => {
-      if (this.state.channel) {
-        this.handleNotifications(
-          channelId,
-          this.state.channel.id,
-          this.state.notifications,
-          snap
-        )
-      }
+      if (this.state.channel) this.handleNotifications(channelId, this.state.channel.id, this.state.notifications, snap)
     })
   }
 
   handleNotifications = (channelId, currentChannelId, notifications, snap) => {
-    let lastTotal = 0
-
-    let index = notifications.findIndex(
-      (notification) => notification.id === channelId
-    )
-
+    let index = notifications.findIndex((n) => n.id === channelId)
     if (index !== -1) {
       if (channelId !== currentChannelId) {
-        lastTotal = notifications[index].total
-
-        if (snap.numChildren() - lastTotal > 0) {
-          notifications[index].count = snap.numChildren() - lastTotal
-        }
+        const lastTotal = notifications[index].total
+        if (snap.numChildren() - lastTotal > 0) notifications[index].count = snap.numChildren() - lastTotal
       }
       notifications[index].lastKnownTotal = snap.numChildren()
     } else {
-      notifications.push({
-        id: channelId,
-        total: snap.numChildren(),
-        lastKnownTotal: snap.numChildren(),
-        count: 0,
-      })
+      notifications.push({ id: channelId, total: snap.numChildren(), lastKnownTotal: snap.numChildren(), count: 0 })
     }
-
     this.setState({ notifications })
   }
 
-  removeListeners = () => {
-    this.state.channelsRef.off()
-  }
-
   setFirstChannel = () => {
-    const firstChannel = this.state.channels[0]
+    const first = this.state.channels[0]
     if (this.state.firstLoad && this.state.channels.length > 0) {
-      this.props.setChannel(firstChannel)
-      this.setActiveChannel(firstChannel)
-      this.setState({ channel: firstChannel })
+      this.props.setChannel(first)
+      this.setState({ activeChannel: first.id, channel: first })
     }
     this.setState({ firstLoad: false })
   }
 
   addChannel = () => {
     const { channelsRef, channelName, channelDetails, user } = this.state
-
     const key = channelsRef.push().key
-
-    const newChannel = {
-      id: key,
-      name: channelName,
-      details: channelDetails,
-      createdBy: {
-        name: user.displayName,
-        avatar: user.photoURL,
-      },
-    }
-
-    channelsRef
-      .child(key)
-      .update(newChannel)
-      .then(() => {
-        this.setState({ channelName: '', channelDetails: '' })
-        this.closeModal()
-        console.log('channel added')
-      })
-      .catch((err) => {
-        console.error(err)
-      })
+    channelsRef.child(key).update({ id: key, name: channelName, details: channelDetails, createdBy: { name: user.displayName, avatar: user.photoURL } })
+      .then(() => this.setState({ channelName: '', channelDetails: '', modal: false }))
   }
 
-  handleSubmit = (event) => {
-    event.preventDefault()
-    if (this.isFormValid(this.state)) {
-      this.addChannel()
-    }
-  }
-
-  handleChange = (event) => {
-    this.setState({ [event.target.name]: event.target.value })
-  }
+  handleSubmit = (e) => { e.preventDefault(); if (this.state.channelName && this.state.channelDetails) this.addChannel() }
 
   changeChannel = (channel) => {
-    this.setActiveChannel(channel)
-    this.state.typingRef
-      .child(this.state.channel.id)
-      .child(this.state.user.uid)
-      .remove()
+    this.state.typingRef.child(this.state.channel?.id || '').child(this.state.user.uid).remove()
     this.clearNotifications()
     this.props.setChannel(channel)
     this.props.setPrivateChannel(false)
-    this.setState({ channel })
+    this.setState({ activeChannel: channel.id, channel })
   }
 
   clearNotifications = () => {
-    let index = this.state.notifications.findIndex(
-      (notification) => notification.id === this.state.channel.id
-    )
-
+    const index = this.state.notifications.findIndex((n) => n.id === this.state.channel?.id)
     if (index !== -1) {
-      let updatedNotifications = [...this.state.notifications]
-      updatedNotifications[index].total =
-        this.state.notifications[index].lastKnownTotal
-      updatedNotifications[index].count = 0
-      this.setState({ notifications: updatedNotifications })
+      const updated = [...this.state.notifications]
+      updated[index].total = updated[index].lastKnownTotal
+      updated[index].count = 0
+      this.setState({ notifications: updated })
     }
   }
 
-  setActiveChannel = (channel) => {
-    this.setState({ activeChannel: channel.id })
-  }
-
   getNotificationCount = (channel) => {
-    let count = 0
-
-    this.state.notifications.forEach((notification) => {
-      if (notification.id === channel.id) {
-        count = notification.count
-      }
-    })
-
-    if (count > 0) return count
+    const n = this.state.notifications.find((n) => n.id === channel.id)
+    return n && n.count > 0 ? n.count : null
   }
-
-  displayChannels = (channels) =>
-    channels.length > 0 &&
-    channels.map((channel) => (
-      <div
-        className="menu-item"
-        key={channel.id}
-        onClick={() => this.changeChannel(channel)}
-        name={channel.name}
-        style={{ opacity: 0.8 }}
-        active={channel.id === this.state.activeChannel}
-      >
-        {this.getNotificationCount(channel) && (
-          <Label className="active__icon" color="red">
-            {this.getNotificationCount(channel)}
-          </Label>
-        )}
-        <Icon name="hashtag" /> {channel.name}
-      </div>
-    ))
-
-  isFormValid = ({ channelName, channelDetails }) =>
-    channelName && channelDetails
-
-  openModal = () => this.setState({ modal: true })
-
-  closeModal = () => this.setState({ modal: false })
 
   render() {
-    const { channels, modal } = this.state
-
+    const { channels, modal, activeChannel } = this.state
     return (
-      <React.Fragment>
-        <div id="menu">
-          <p className="menu-label">
-            <span>
-              <Icon name="exchange" /> Channels
-            </span>{' '}
-            ({channels.length}){' '}
-            <Tooltip title="Add New Channel" arrow>
-            <Icon
-              name="add"
-              style={{ marginLeft: '3.1rem', cursor: 'pointer' }}
-              onClick={this.openModal}
-            />
-            </Tooltip>
-          </p>
-          {this.displayChannels(channels)}
+      <div>
+        <div style={sectionLabel}>
+          <span>Channels</span>
+          <button onClick={() => this.setState({ modal: true })} title="Add channel"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#475569', fontSize: 20, lineHeight: 1, padding: '0 2px', transition: 'color 0.12s' }}
+            onMouseEnter={(e) => e.currentTarget.style.color = '#a5b4fc'}
+            onMouseLeave={(e) => e.currentTarget.style.color = '#475569'}>+</button>
         </div>
 
-        {/* Add Channel Modal */}
-        <Modal basic open={modal} onClose={this.closeModal}>
-          <Modal.Header>Add a Channel</Modal.Header>
-          <Modal.Content>
-            <Form onSubmit={this.handleSubmit}>
-              <Form.Field>
-                <Input
-                  fluid
-                  label="Name of Channel"
-                  name="channelName"
-                  onChange={this.handleChange}
-                />
-              </Form.Field>
+        {channels.length === 0
+          ? [...Array(4)].map((_, i) => <ChannelSkeleton key={i} />)
+          : channels.map((ch) => {
+            const active = ch.id === activeChannel
+            const count = this.getNotificationCount(ch)
+            return (
+              <div key={ch.id}
+                style={{ ...itemBase, background: active ? 'rgba(139,92,246,0.18)' : 'transparent', color: active ? '#c4b5fd' : '#94a3b8', fontWeight: active ? 600 : 400 }}
+                onClick={() => this.changeChannel(ch)}
+                onMouseEnter={(e) => { if (!active) { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = '#cbd5e1' } }}
+                onMouseLeave={(e) => { if (!active) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#94a3b8' } }}>
+                <span style={{ color: active ? '#a78bfa' : '#64748b', fontWeight: 700, fontSize: 15, flexShrink: 0 }}>#</span>
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ch.name}</span>
+                {count && <span style={{ background: '#ef4444', color: '#fff', fontSize: 10, fontWeight: 700, borderRadius: 99, minWidth: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{count}</span>}
+              </div>
+            )
+          })}
 
-              <Form.Field>
-                <Input
-                  fluid
-                  label="About the Channel"
-                  name="channelDetails"
-                  onChange={this.handleChange}
-                />
-              </Form.Field>
-            </Form>
-          </Modal.Content>
-
-          <Modal.Actions>
-            <Button color="green" inverted onClick={this.handleSubmit}>
-              <Icon name="checkmark" /> Add
-            </Button>
-            <Button color="red" inverted onClick={this.closeModal}>
-              <Icon name="remove" /> Cancel
-            </Button>
-          </Modal.Actions>
-        </Modal>
-      </React.Fragment>
+        {modal && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)' }}>
+            <div style={{ background: '#fff', borderRadius: 18, padding: 28, width: 380, maxWidth: '95vw', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
+              <p style={{ margin: '0 0 18px', fontSize: 17, fontWeight: 700, color: '#111827' }}>New Channel</p>
+              <form onSubmit={this.handleSubmit}>
+                {['channelName', 'channelDetails'].map((field, i) => (
+                  <input key={field}
+                    placeholder={i === 0 ? 'Channel name' : 'About this channel'}
+                    value={this.state[field]}
+                    onChange={(e) => this.setState({ [field]: e.target.value })}
+                    style={{ width: '100%', background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '10px 14px', fontSize: 14, color: '#111827', outline: 'none', marginBottom: 12, display: 'block', fontFamily: 'Inter, sans-serif' }}
+                    onFocus={(e) => e.target.style.borderColor = '#6366f1'}
+                    onBlur={(e) => e.target.style.borderColor = '#e5e7eb'}
+                  />
+                ))}
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                  <button type="submit" style={{ padding: '9px 20px', borderRadius: 10, background: 'linear-gradient(135deg,#6366f1,#06b6d4)', color: '#fff', fontWeight: 600, fontSize: 14, border: 'none', cursor: 'pointer' }}>Create</button>
+                  <button type="button" onClick={() => this.setState({ modal: false })} style={{ padding: '9px 20px', borderRadius: 10, background: '#f3f4f6', color: '#6b7280', fontSize: 14, border: 'none', cursor: 'pointer' }}>Cancel</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
     )
   }
 }

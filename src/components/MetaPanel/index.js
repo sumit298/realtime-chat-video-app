@@ -1,84 +1,46 @@
 import React from 'react'
-import {
-  Icon,
-  Image,
-  List,
-  ListItem,
-} from 'semantic-ui-react'
-import './metaPanel.scss'
 
-export default function MetaPanel({
-  isPrivateChannel,
-  currentChannel,
-  userPosts,
-}) {
-  // const [activeIndex, setActiveIndex] = React.useState(0)
-
-  // const handleAccordionChange = (event, titleProps) => {
-  //   const { index } = titleProps
-  //   const newIndex = activeIndex === index ? -1 : index
-  //   setActiveIndex(newIndex)
-  // }
-
-  const renderUserPosts = () => {
-    return Object.entries(userPosts)
-      .sort((a, b) => b[1] - a[1])
-      .map(([key, value], i) => {
-        return (
-          <ListItem className="metalist" key={key}>
-            <Image
-              style={{ height: '2.5rem', width: '2.5rem' }}
-              avatar
-              src={value.avatar}
-            />
-            <List.Content className="metalist__content">
-              <List.Header as="a" style={{ fontSize: '1.2rem' }}>
-                {key}
-              </List.Header>
-              <span
-                style={{ fontSize: '1rem' }}
-              >
-                {getPostText(value.count)}
-              </span>
-            </List.Content>
-          </ListItem>
-        )
-      })
-  }
-
-  const getPostText = (count) =>
-    count > 1 || count === 0 ? `${count} posts` : `${count} post`
-
-  if (isPrivateChannel) {
-    return null
-  }
+export default function MetaPanel({ isPrivateChannel, currentChannel, userPosts }) {
+  if (isPrivateChannel || !currentChannel) return null
 
   return (
-    <div className="metapanel" loading={!currentChannel}>
-      <div className="metapanel__content">
-      <h3>About <Icon name="hashtag"/>{currentChannel && currentChannel.name}</h3>
+    <div style={{ padding: '20px 16px', color: 'var(--text-secondary)' }}>
+      <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>{currentChannel.description}</p>
 
-      <div>
-        <p>{currentChannel && currentChannel.description}</p>
-        <h4>
-          <Icon name="user circle" />
-          Top posters
-        </h4>
-        
-          <List>{userPosts && renderUserPosts(userPosts)}</List>
-        
-        <div className="meta__createdBy">
-          <h4>
-            <Icon name="pencil alternate" />
-            Created By
-          </h4>
-          <h4>
-            <img className="img" src={currentChannel && currentChannel.createdBy.avatar} alt="currentChannel"/>
-            <p>{currentChannel && currentChannel.createdBy.name}</p>
-          </h4>
+      {currentChannel.createdBy && (
+        <div style={{ marginBottom: 20 }}>
+          <p style={{ margin: '0 0 10px', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Created by</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <img src={currentChannel.createdBy.avatar} alt={currentChannel.createdBy.name}
+              style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--border)' }}
+              onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentChannel.createdBy.name)}&background=8b5cf6&color=fff&size=28` }} />
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 500 }}>{currentChannel.createdBy.name}</span>
+          </div>
         </div>
-      </div>
-      </div>
+      )}
+
+      <div style={{ height: 1, background: 'var(--border)', marginBottom: 20 }} />
+
+      {userPosts && Object.keys(userPosts).length > 0 && (
+        <div>
+          <p style={{ margin: '0 0 12px', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Top Posters</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {Object.entries(userPosts)
+              .sort((a, b) => b[1].count - a[1].count)
+              .slice(0, 5)
+              .map(([name, val], i) => (
+                <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', width: 14, textAlign: 'right', flexShrink: 0, fontWeight: 600 }}>{i + 1}</span>
+                  <img src={val.avatar} alt={name}
+                    style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, border: '1.5px solid var(--border)' }}
+                    onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=8b5cf6&color=fff&size=28` }} />
+                  <span style={{ fontSize: 13, color: 'var(--text-secondary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)', flexShrink: 0, fontWeight: 600 }}>{val.count}</span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

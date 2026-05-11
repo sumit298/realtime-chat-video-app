@@ -1,312 +1,205 @@
-import React, { createRef, useState } from 'react'
-import connectSound from './Assets/sounds/connectSound.mp3';
-import disconnectSound from './Assets/sounds/disconnectSound.mp3';
-// import './App.css'
-import './VideoChat.scss'
+import React, { useRef, useState } from 'react'
+import connectSound from './Assets/sounds/connectSound.mp3'
+import disconnectSound from './Assets/sounds/disconnectSound.mp3'
 import firebase from '../firebase'
-import {
-  // Modal, Icon,
-  Button,
-  Input,
-} from 'semantic-ui-react'
+import { MdVideocam, MdVideocamOff, MdCallEnd, MdMic, MdMicOff, MdContentCopy, MdCheck } from 'react-icons/md'
 
 const firestore = firebase.firestore()
-
 const servers = {
-  iceServers: [
-    {
-      urls: ['stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'],
-    },
-  ],
+  iceServers: [{ urls: ['stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }],
   iceCandidatePoolSize: 10,
 }
 
-// global variables for peer connection and media streams
 let pc, localStream, remoteStream
 
-function VideoChat() {
-  const localVideoRef = createRef()
-  const remoteVideoRef = createRef()
-  const [webcamButtonDisabled, setWebcamButtonDisabled] = useState(false)
-  const [callButtonDisabled, setCallButtonDisabled] = useState(true)
-  const [answerButtonDisabled, setAnswerButonDisabled] = useState(true)
-  const [hangUpButtonDisabled, setHangUpButtonDisabled] = useState(true)
+export default function VideoChat() {
+  const localVideoRef  = useRef(null)
+  const remoteVideoRef = useRef(null)
+  const [step, setStep] = useState('idle') // idle | ready | incall
   const [callID, setCallID] = useState('')
-  const connectAudio = new Audio(connectSound);
-  const disconnectAudio = new Audio(disconnectSound);
+  const [copied, setCopied] = useState(false)
+  const [micOn, setMicOn] = useState(true)
+  const [camOn, setCamOn] = useState(true)
+  const connectAudio    = new Audio(connectSound)
+  const disconnectAudio = new Audio(disconnectSound)
 
-  // Setup media sources
-  const webcamSetup = async () => {
-    pc = await new RTCPeerConnection(servers)
-    localStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: true,
-    })
+  const startCamera = async () => {
+    pc = new RTCPeerConnection(servers)
+    localStream  = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
     remoteStream = new MediaStream()
-
-    // Push tracks from local stream to peer connection
-    localStream.getTracks().forEach((track) => {
-      pc.addTrack(track, localStream)
-    })
-
-    // Pull tracks from remote stream, add to video stream
-    pc.ontrack = (event) => {
-      event.streams[0].getTracks().forEach((track) => {
-        remoteStream.addTrack(track)
-      })
-    }
-
-    console.log(localStream)
-    console.log(remoteStream)
-    localVideoRef.current.srcObject = localStream
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+    pc.ontrack = e => e.streams[0].getTracks().forEach(t => remoteStream.addTrack(t))
+    localVideoRef.current.srcObject  = localStream
+    localVideoRef.current.muted      = true
     remoteVideoRef.current.srcObject = remoteStream
-    localVideoRef.current.muted = true
-
-    setWebcamButtonDisabled(true)
-    setCallButtonDisabled(false)
-    setAnswerButonDisabled(false)
+    setStep('ready')
   }
 
-  // Create call offer
   const createCall = async () => {
-    // Reference Firestore collections for signaling
-    const callDoc = firestore.collection('calls').doc()
-    console.log(callDoc.id)
+    const callDoc         = firestore.collection('calls').doc()
     const offerCandidates = callDoc.collection('offerCandidates')
     const answerCandidates = callDoc.collection('answerCandidates')
-
     setCallID(callDoc.id)
-
-    // Get candidates for caller, save to db
-    pc.onicecandidate = (event) => {
-      event.candidate && offerCandidates.add(event.candidate.toJSON())
-    }
-
-    // Create offer
-    const offerDescription = await pc.createOffer()
-    await pc.setLocalDescription(offerDescription)
-
-    const offer = {
-      sdp: offerDescription.sdp,
-      type: offerDescription.type,
-    }
-
-    await callDoc.set({ offer })
-
-    // Listen for remote answer
-    callDoc.onSnapshot((snapshot) => {
-      const data = snapshot.data()
-      if (!pc.currentRemoteDescription && data?.answer) {
-        // "?." optional chaining
-        const answerDescription = new RTCSessionDescription(data.answer)
-        pc.setRemoteDescription(answerDescription)
-      }
+    pc.onicecandidate = e => e.candidate && offerCandidates.add(e.candidate.toJSON())
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await callDoc.set({ offer: { sdp: offer.sdp, type: offer.type } })
+    callDoc.onSnapshot(snap => {
+      const data = snap.data()
+      if (!pc.currentRemoteDescription && data?.answer)
+        pc.setRemoteDescription(new RTCSessionDescription(data.answer))
     })
-
-    // When answered, add candidate to peer connection (remote stream)
-    answerCandidates.onSnapshot((snapshot) => {
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === 'added') {
-          const candidate = new RTCIceCandidate(change.doc.data())
-          pc.addIceCandidate(candidate)
-        }
+    answerCandidates.onSnapshot(snap =>
+      snap.docChanges().forEach(c => {
+        if (c.type === 'added') pc.addIceCandidate(new RTCIceCandidate(c.doc.data()))
       })
-    })
-
-    setHangUpButtonDisabled(false)
-    setCallButtonDisabled(true)
-    setAnswerButonDisabled(true)
+    )
+    setStep('incall')
   }
 
-  // Answer the call with the unique ID
   const answerCall = async () => {
     const callDoc = firestore.collection('calls').doc(callID)
-    const result = await callDoc.get()
-    if (!result.exists) {
-      console.log('document does not exist!')
-      alert('Invalid call ID! Please try again.')
-      return
-    }
-
-    console.log('why does it keep going')
+    const result  = await callDoc.get()
+    if (!result.exists) { alert('Invalid call ID'); return }
     const answerCandidates = callDoc.collection('answerCandidates')
-    const offerCandidates = callDoc.collection('offerCandidates')
-
-    pc.onicecandidate = (event) => {
-      event.candidate && answerCandidates.add(event.candidate.toJSON())
-    }
-
-    const callData = (await callDoc.get()).data()
-
-    const offerDescription = callData.offer
-    await pc.setRemoteDescription(new RTCSessionDescription(offerDescription))
-
-    const answerDescription = await pc.createAnswer()
-    await pc.setLocalDescription(answerDescription)
-
-    const answer = {
-      type: answerDescription.type,
-      sdp: answerDescription.sdp,
-    }
-
-    await callDoc.update({ answer })
-    connectAudio.play();
-    // add caller to the peer connection (remote stream)
-    offerCandidates.onSnapshot((snapshot) => {
-      snapshot.docChanges().forEach((change) => {
-        console.log(change)
-        if (change.type === 'added') {
-          let data = change.doc.data()
-          pc.addIceCandidate(new RTCIceCandidate(data))
-        }
+    const offerCandidates  = callDoc.collection('offerCandidates')
+    pc.onicecandidate = e => e.candidate && answerCandidates.add(e.candidate.toJSON())
+    const callData = result.data()
+    await pc.setRemoteDescription(new RTCSessionDescription(callData.offer))
+    const answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+    await callDoc.update({ answer: { type: answer.type, sdp: answer.sdp } })
+    offerCandidates.onSnapshot(snap =>
+      snap.docChanges().forEach(c => {
+        if (c.type === 'added') pc.addIceCandidate(new RTCIceCandidate(c.doc.data()))
       })
-    })
-
-    setHangUpButtonDisabled(false)
-    setCallButtonDisabled(true)
-    setAnswerButonDisabled(true)
+    )
+    connectAudio.play()
+    setStep('incall')
   }
 
   const hangUp = () => {
-    localStream.getTracks().forEach((track) => {
-      track.stop()
-    })
-    remoteStream.getTracks().forEach((track) => {
-      track.stop()
-    })
-    pc.close()
-    pc = null
-
-    localVideoRef.current.srcObject = null
+    localStream?.getTracks().forEach(t => t.stop())
+    remoteStream?.getTracks().forEach(t => t.stop())
+    pc?.close(); pc = null
+    localVideoRef.current.srcObject  = null
     remoteVideoRef.current.srcObject = null
-
-    // deleteCallDoc(callID);
-    setCallID('')
-    disconnectAudio.play();
-    console.log('call ended')
-
-    setHangUpButtonDisabled(true)
-    setWebcamButtonDisabled(false)
+    disconnectAudio.play()
+    setCallID(''); setStep('idle'); setMicOn(true); setCamOn(true)
   }
 
-  // const deleteCallDoc = (id) => {
-  // 	Firebase.firestore().collection('calls').doc(id).delete().then(function() {
-  // 		console.log('Document successfully deleted!');
-  // 	}).catch(function(error) {
-  // 		console.error('Error removing document: ', error);
-  // 	});
-  // }
-  let mic_switch = true
-  let video_switch = true
-
-  function toggleVideo() {
-    if (localStream != null && localStream.getVideoTracks().length > 0) {
-      video_switch = !video_switch
-
-      localStream.getVideoTracks()[0].enabled = video_switch
-    }
+  const toggleMic = () => {
+    if (!localStream) return
+    localStream.getAudioTracks().forEach(t => { t.enabled = !t.enabled })
+    setMicOn(m => !m)
   }
 
-  function toggleMic() {
-    if (localStream != null && localStream.getTracks().length > 0) {
-      mic_switch = !mic_switch
+  const toggleCam = () => {
+    if (!localStream) return
+    localStream.getVideoTracks().forEach(t => { t.enabled = !t.enabled })
+    setCamOn(c => !c)
+  }
 
-      localStream.getAudioTracks()[0].enabled = mic_switch
-    }
-    localStream.getTracks().forEach((t) => {
-      if (t.kind === 'audio') t.enabled = !t.enabled
-    })
+  const copyID = () => {
+    navigator.clipboard.writeText(callID)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   return (
-    <div>
-      <div className="videos">
-        <span id="local-stream">
-          <h3>Local Stream</h3>
-          <video
-            id="webcamVideo"
-            ref={localVideoRef}
-            autoPlay
-            playsInline
-          ></video>
-        </span>
-        <span className="remote-stream">
-          <h3>Remote Stream</h3>
-          <video
-            id="remoteVideo"
-            ref={remoteVideoRef}
-            autoPlay
-            playsInline
-          ></video>
-        </span>
+    <div style={{ position: 'relative', width: '100vw', height: '100vh', background: '#0d0d0d', overflow: 'hidden', fontFamily: 'Inter, sans-serif' }}>
+
+      {/* Remote video — full screen */}
+      <video ref={remoteVideoRef} autoPlay playsInline
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#111' }} />
+
+      {/* Placeholder when no remote */}
+      {step !== 'incall' && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+          <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'rgba(139,92,246,0.15)', border: '2px solid rgba(139,92,246,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <MdVideocam size={36} color="rgba(139,92,246,0.6)" />
+          </div>
+          <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 15, margin: 0 }}>
+            {step === 'idle' ? 'Start your camera to begin' : 'Waiting for someone to join...'}
+          </p>
+        </div>
+      )}
+
+      {/* Local video — PiP bottom-right */}
+      <div style={{ position: 'absolute', bottom: 100, right: 24, width: 200, height: 130, borderRadius: 16, overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.6)', border: '2px solid rgba(255,255,255,0.1)', background: '#1a1a1a' }}>
+        <video ref={localVideoRef} autoPlay playsInline muted
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <span style={{ position: 'absolute', bottom: 8, left: 10, fontSize: 11, color: 'rgba(255,255,255,0.6)', fontWeight: 600, letterSpacing: '0.05em' }}>YOU</span>
       </div>
 
-      <div className="buttons">
-        <div>
-          <Button
-            id="webcamButton"
-            disabled={webcamButtonDisabled}
-            onClick={webcamSetup}
-          >
-            Start webcam
-          </Button>
-        </div>
-        <div>
-          <span>
-            <Button
-              id="callButton"
-              disabled={callButtonDisabled}
-              onClick={createCall}
-            >
-              Create Call
-            </Button>
-          </span>
-          <span>
-            <Button disabled={hangUpButtonDisabled} onClick={toggleMic}>
-              Mute Audio
-            </Button>
-          </span>
-          <span>
-            <Button disabled={hangUpButtonDisabled} onClick={toggleVideo}>
-              Mute Video
-            </Button>
-          </span>
-        </div>
-        <div>
-          <Input
-            id="callInput"
-            placeholder="Enter Unique ID"
+      {/* Call ID bar — top center, only when in ready/incall */}
+      {step !== 'idle' && (
+        <div style={{ position: 'absolute', top: 20, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(12px)', borderRadius: 12, padding: '8px 14px', border: '1px solid rgba(255,255,255,0.08)' }}>
+          <input
+            placeholder="Paste call ID to answer..."
             value={callID}
-            // onClick={() => {
-            //   alert(`Your clipboard contains: ${clipboard}`);
-            // }}
-            // onClick={() => {
-            //   navigator.clipboard.writeText(callID.textToCopy)
-            // }}
-            onChange={(e) => setCallID(e.target.value)}
+            onChange={e => setCallID(e.target.value)}
+            style={{ background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: 13, width: 260, fontFamily: 'Inter, sans-serif' }}
           />
-          <Button
-            id="answerButton"
-            disabled={answerButtonDisabled}
-            onClick={answerCall}
-          >
-            Answer
-          </Button>
+          {callID && (
+            <button onClick={copyID} title="Copy ID"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: copied ? '#4ade80' : 'rgba(255,255,255,0.5)', display: 'flex', padding: 0 }}>
+              {copied ? <MdCheck size={16} /> : <MdContentCopy size={16} />}
+            </button>
+          )}
         </div>
-        <div>
-          <span>
-            <Button
-              id="hangupButton"
-              disabled={hangUpButtonDisabled}
-              onClick={hangUp}
-            >
-              Hangup
-            </Button>
-          </span>
-        </div>
+      )}
+
+      {/* Control bar — bottom center */}
+      <div style={{ position: 'absolute', bottom: 28, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(16px)', borderRadius: 999, padding: '10px 20px', border: '1px solid rgba(255,255,255,0.08)' }}>
+
+        {step === 'idle' && (
+          <Btn onClick={startCamera} color="#8b5cf6" title="Start Camera">
+            <MdVideocam size={20} />
+          </Btn>
+        )}
+
+        {step === 'ready' && (
+          <>
+            <Btn onClick={createCall} color="#22c55e" title="Create Call">
+              <MdVideocam size={20} />
+              <span style={{ fontSize: 13, fontWeight: 600 }}>New Call</span>
+            </Btn>
+            <Btn onClick={answerCall} color="#8b5cf6" title="Answer Call">
+              <MdVideocam size={20} />
+              <span style={{ fontSize: 13, fontWeight: 600 }}>Answer</span>
+            </Btn>
+          </>
+        )}
+
+        {step !== 'idle' && (
+          <>
+            <Btn onClick={toggleMic} color={micOn ? 'rgba(255,255,255,0.15)' : '#ef4444'} title={micOn ? 'Mute' : 'Unmute'}>
+              {micOn ? <MdMic size={20} /> : <MdMicOff size={20} />}
+            </Btn>
+            <Btn onClick={toggleCam} color={camOn ? 'rgba(255,255,255,0.15)' : '#ef4444'} title={camOn ? 'Stop video' : 'Start video'}>
+              {camOn ? <MdVideocam size={20} /> : <MdVideocamOff size={20} />}
+            </Btn>
+          </>
+        )}
+
+        {step !== 'idle' && (
+          <Btn onClick={hangUp} color="#ef4444" title="Hang Up">
+            <MdCallEnd size={20} />
+          </Btn>
+        )}
       </div>
     </div>
   )
 }
 
-export default VideoChat
+function Btn({ onClick, color, title, children }) {
+  return (
+    <button onClick={onClick} title={title}
+      style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 999, background: color, border: 'none', cursor: 'pointer', color: '#fff', transition: 'opacity 0.15s', fontFamily: 'Inter, sans-serif' }}
+      onMouseEnter={e => e.currentTarget.style.opacity = '0.8'}
+      onMouseLeave={e => e.currentTarget.style.opacity = '1'}>
+      {children}
+    </button>
+  )
+}
